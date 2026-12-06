@@ -621,7 +621,7 @@ function checkThrows($name, $func) {
 }
 
 /*
- * build(): round trip, edits, leb128, exceptions
+ * build(): round trip, edits, leb128, exceptions, sample/av1rebuild.php
  */
 foreach (array('basic.obu', 'timing.obu', 'still.obu', 'profile2.obu', 'mono.obu', 'av1.ivf') as $file) {
     $data = file_get_contents("$datadir/$file");
@@ -672,6 +672,19 @@ check('build codec not 4 bytes throws', "build: codec:'AV1' is not 4 bytes",
       checkThrows('build codec', function () use ($av1) { $av1->build(); }));
 check('build before parse throws', 'build: nothing parsed',
       checkThrows('build before parse', function () { $av1 = new IO_AV1(); $av1->build(); }));
+// sample/av1rebuild.php
+foreach (array('basic.obu', 'av1.ivf') as $file) {
+    $data = file_get_contents("$datadir/$file");
+    list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1rebuild.php', '-f', "$datadir/$file"));
+    check("av1rebuild $file", array(0, '', bin2hex($data)), array($status, $stderr, bin2hex($stdout)));
+}
+$data = file_get_contents("$datadir/timing.obu");
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1rebuild.php', '-f', '-'), $data);
+check('av1rebuild stdin', array(0, bin2hex($data)), array($status, bin2hex($stdout)));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1rebuild.php', '-f', "$datadir/size0.obu"));
+check('av1rebuild size0.obu', array(1, '', "obusize == 0\n"), array($status, $stdout, $stderr));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1rebuild.php'));
+check('av1rebuild without -f', array(1, true), array($status, strpos($stderr, "Usage: php av1rebuild.php") === 0));
 
 check('no warnings in this process', array(), $warnings);
 
