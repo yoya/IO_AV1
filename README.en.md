@@ -18,7 +18,7 @@ MIT License
 
 # Usage
 
-- av1dump.php (structure dump; `-h` also prints a hex dump of each OBU)
+- av1dump.php (structure dump; `-h` also prints a hex dump of each OBU payload, and for IVF of the header (32 bytes) and each frame header (12 bytes))
 
 ```
 % php vendor/yoya/io_av1/sample/av1dump.php -f input.ivf
@@ -45,6 +45,12 @@ codec:AV01 width:16 height:16 frameRate:30=30/1 frameNum:1
 ```
 
 To run from the top of the repository, use `php sample/av1dump.php -f input.ivf`. `-f -` reads from standard input.
+
+- av1rebuild.php (writes the data again from the parsed result; `-f -` reads from standard input)
+
+```
+% php vendor/yoya/io_av1/sample/av1rebuild.php -f input.ivf > output.ivf
+```
 
 - From PHP
 
@@ -86,12 +92,14 @@ OBU_SEQUENCE_HEADER size:9
 - OBUs other than the sequence header and the temporal delimiter are not parsed; they are skipped by `obu_size`.
 - IVF frames are read until the data ends, regardless of the header's frame count (writers that cannot seek put 0 or 0xFFFFFFFF there). The header value goes to `frameNum` as is, and `getFrameNum()` returns the number of frames read. When they differ, the dump prints a warning to stderr.
 - Values in `(...)` in the dump are not read from the bitstream but determined by conditions.
-- There is no writer (build).
+- `build()` writes the bytes from the parsed result and returns them as a string. OBU headers and extension headers are written from the `obu_header` values, and `obu_size` is recomputed from the payload length (keeping the original leb128 byte count when it was longer than the minimum). OBU payloads (sequence headers included) are written as the original bytes. For IVF, the header is written from the properties (the 4 bytes after frameNum as in the input), each `frameSize` is recomputed from the written OBUs, and `timestamp` is kept. An unmodified parse builds the same bytes as the input.
 
 # Known limitations
 
 - Frame header, tile group, metadata and other OBUs are not parsed.
 - An OBU with `obu_size` 0 other than the temporal delimiter throws an exception.
+- `build()` does not re-encode parsed values such as `sequence_header_obu`; changing them is not reflected in the output.
+- Input whose last OBU has an `obu_size` larger than the remaining data (cut off) is parsed, but `build()` throws an exception.
 - The operating point is fixed to 0; OBUs are not selected by temporal_id / spatial_id of the extension header.
 - The Annex B (length delimited) format (`aomenc --annexb=1` and others) is not supported. It is not detected either: given such data, the leading lengths are read as OBU headers and wrong values are shown without an error.
 - PHP 8.2 or later prints Deprecated messages for dynamic properties. `php -d error_reporting='E_ALL & ~E_DEPRECATED' ...` hides them.

@@ -20,7 +20,7 @@ MIT License
 
 # Usage
 
-- av1dump.php (構造のダンプ。`-h` を付けると OBU ごとに 16 進ダンプも出す)
+- av1dump.php (構造のダンプ。`-h` を付けると OBU ごとに中身の 16 進ダンプも出す。IVF ではヘッダ (32 バイト) と各フレームのヘッダ (12 バイト) も出す)
 
 ```
 % php vendor/yoya/io_av1/sample/av1dump.php -f input.ivf
@@ -47,6 +47,12 @@ codec:AV01 width:16 height:16 frameRate:30=30/1 frameNum:1
 ```
 
 リポジトリ直下から実行する場合は `php sample/av1dump.php -f input.ivf` を使います。`-f -` で標準入力から読みます。
+
+- av1rebuild.php (解釈した結果から書き出し直す。`-f -` で標準入力から読む)
+
+```
+% php vendor/yoya/io_av1/sample/av1rebuild.php -f input.ivf > output.ivf
+```
 
 - PHP から使う
 
@@ -88,12 +94,14 @@ OBU_SEQUENCE_HEADER size:9
 - sequence header と temporal delimiter 以外の OBU は、中身を解釈せず `obu_size` だけ読み飛ばす。
 - IVF のフレームは、ヘッダのフレーム数に関係なくデータの終わりまで読む (書き出し側がシークできないと、フレーム数に 0 や 0xFFFFFFFF が入る)。ヘッダの値は `frameNum` にそのまま入り、`getFrameNum()` は実際に読んだフレーム数を返す。両者が違うと、ダンプのときに標準エラーへ警告を出す。
 - ダンプで `(...)` に囲まれた値は、ビットストリームから読まずに条件から決まる値です。
-- 書き出し (build) の機能はありません。
+- `build()` は解釈した結果からバイト列を書き出して文字列で返す。OBU ヘッダと拡張ヘッダは `obu_header` の値から書き、`obu_size` は中身の長さから計算し直す (元の leb128 が最短より長いバイト数だったときは、そのバイト数を保つ)。OBU の中身 (sequence header を含む) は元のバイト列をそのまま書く。IVF ではヘッダを各プロパティの値から (frameNum の後ろの 4 バイトは入力のまま)、各フレームの `frameSize` は書き出した OBU の長さから計算し直し、`timestamp` はそのまま書く。手を加えずに parse したものは入力と同じバイト列になる。
 
 # 既知の制限
 
 - frame header、tile group、metadata などの OBU は解釈しない。
 - temporal delimiter 以外で `obu_size` が 0 の OBU があると例外になる。
+- `build()` は `sequence_header_obu` などの解釈した値を書き直さない。変えても出力には反映されない。
+- 最後の OBU の `obu_size` がデータの残りより大きい (途中で切れた) 入力は parse できるが、`build()` は例外にする。
 - 操作点 (operating point) は 0 固定で、拡張ヘッダの temporal_id / spatial_id による選別はしない。
 - Annex B (Length delimited) 形式 (`aomenc --annexb=1` など) には対応していない。見分けもしないので、渡すと先頭の長さを OBU ヘッダとして読み、エラーにならずに誤った値を出す。
 - PHP 8.2 以降では動的プロパティの Deprecated メッセージが出る。`php -d error_reporting='E_ALL & ~E_DEPRECATED' ...` で消せる。
