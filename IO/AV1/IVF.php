@@ -48,10 +48,12 @@ class IO_AV1_IVF {
         // read frames until the data ends, regardless of the header count
         while ($bit->hasNextData(1)) {
             $frame = [];
+            list($frameOffset, $dummy) = $bit->getOffset();
             $frame["frameSize"] = $bit->getUI32LE();
             $frame["timestamp"] = $bit->getUI64LE();
             $payload = $bit->getData($frame["frameSize"]);
             $frame["payload"] = $payload;
+            $frame["_offset"] = $frameOffset;  // offset of the frame header
             try {
                 $obu = new IO_AV1_OBU();
                 $obu->parse($payload);
@@ -72,6 +74,12 @@ class IO_AV1_IVF {
         echo "signature:{$this->signature} version:{$this->version} headerLength:{$this->headerLength}\n";
         echo "codec:{$this->codec} width:{$this->width} height:{$this->height} ";
         echo "frameRate:{$this->fps}={$this->fpsNum}/{$this->fpsDenom} frameNum:{$this->frameNum}\n";
+        $bitio = null;
+        if (! empty($opts["hexdump"])) {
+            $bitio = new IO_Bit();
+            $bitio->input($this->_ivfData);
+            $bitio->hexdump(0, 32);
+        }
         $count_frames = count($this->frames);
         if ($this->frameNum != $count_frames) {
             fprintf(STDERR, "Warning: frameNum:{$this->frameNum} (header) != count(frames):$count_frames\n");
@@ -84,6 +92,9 @@ class IO_AV1_IVF {
                 printf("%02x ", ord($frame["payload"][$j]));
             }
             echo "...\n";
+            if (! is_null($bitio)) {
+                $bitio->hexdump($frame["_offset"], 12);
+            }
             if (isset($frame["obu"])) {
                 $frame["obu"]->dump($opts);
             }

@@ -584,6 +584,29 @@ list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1dump.php'));
 check('av1dump without -f exit status', 1, $status);
 check('av1dump without -f usage', true, strpos($stderr, "Usage: php av1dump.php") === 0);
 
+/*
+ * -h on IVF: IVF header (32 bytes) and each frame header (12 bytes)
+ */
+$hexHead = "             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n";
+$data = file_get_contents("$datadir/av1.ivf");
+$av1 = parseAV1($data);
+list($output, $w) = dumpOf($av1, array('hexdump' => true));
+check('av1.ivf hexdump warnings', array(), $w);
+check('av1.ivf hexdump count (header, 3 frame headers, 7 OBUs)', 11, substr_count($output, $hexHead));
+check('av1.ivf hexdump IVF header', true, strpos($output, "frameNum:3\n".$hexHead.
+    "0x00000000  44 4b 49 46 00 00 20 00  41 56 30 31 10 00 10 00  DKIF    AV01    \n".
+    "0x00000010  30 75 00 00 e9 03 00 00  03 00 00 00 00 00 00 00  0u              \n") !== false);
+check('av1.ivf hexdump frame 0 header', true, strpos($output, "payload:12 00 0a 09 00 00 00 01 ...\n".$hexHead.
+    "0x00000020  18 00 00 00 00 00 00 00  00 00 00 00 ") !== false);
+check('av1.ivf hexdump frame 2 header', true, strpos($output, "payload:12 00 30 21 ...\n".$hexHead.
+    "0x00000050                    04 00  00 00 02 00 00 00 01 00 ") !== false);
+list($plain, $w) = dumpOf($av1, array());
+check('av1.ivf dump without -h', $plain, preg_replace('/^(             0  1 .*|0x[0-9a-f]{8} .*)\n/m', '', $output));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1dump.php', '-h', '-f', "$datadir/av1.ivf"));
+check('av1dump -h av1.ivf', array(0, '', 11), array($status, $stderr, substr_count($stdout, $hexHead)));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1dump.php', '-f', "$datadir/av1.ivf"));
+check('av1dump av1.ivf without -h', array(0, $plain), array($status, $stdout));
+
 check('no warnings in this process', array(), $warnings);
 
 echo "passed: $passed, failed: $failed".PHP_EOL;
