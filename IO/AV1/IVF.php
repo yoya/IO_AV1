@@ -70,6 +70,54 @@ class IO_AV1_IVF {
     function getPayload($i) {
         return $this->frames[$i]["payload"];
     }
+    /*
+     * IVF header from the fields (the 4 bytes after frameNum from the input),
+     * frameSize from the built OBUs, timestamps as parsed.
+     */
+    function build($opts = array()) {
+        $bit = new IO_Bit();
+        foreach (array("signature" => $this->signature, "codec" => $this->codec) as $name => $value) {
+            if ((! is_string($value)) || (strlen($value) !== 4)) {
+                throw new Exception("build: $name:".var_export($value, true)." is not 4 bytes");
+            }
+        }
+        $bit->putData($this->signature);
+        $bit->putUI16LE($this->checkUInt("version", $this->version, 0xffff));
+        $bit->putUI16LE($this->checkUInt("headerLength", $this->headerLength, 0xffff));
+        $bit->putData($this->codec);
+        $bit->putUI16LE($this->checkUInt("width", $this->width, 0xffff));
+        $bit->putUI16LE($this->checkUInt("height", $this->height, 0xffff));
+        $bit->putUI32LE($this->checkUInt("fpsNum", $this->fpsNum, 0xffffffff));
+        $bit->putUI32LE($this->checkUInt("fpsDenom", $this->fpsDenom, 0xffffffff));
+        $bit->putUI32LE($this->checkUInt("frameNum", $this->frameNum, 0xffffffff));
+        $bit->putData(substr($this->_ivfData, 28, 4));
+        foreach ($this->frames as $i => $frame) {
+            $payload = isset($frame["obu"]) ? $frame["obu"]->build($opts) : $frame["payload"];
+            $bit->putUI32LE($this->checkUInt("frameSize", strlen($payload), 0xffffffff));
+            $timestamp = $frame["timestamp"];
+            if (is_int($timestamp)) {
+                $bit->putUI32LE($timestamp & 0xffffffff);
+                $bit->putUI32LE(($timestamp >> 32) & 0xffffffff);
+            } else {
+                // getUI64LE() returns a float from 2^63; copy the bytes if unchanged
+                $orig = isset($frame["_offset"]) ? substr($this->_ivfData, $frame["_offset"] + 4, 8) : '';
+                $b = new IO_Bit();
+                $b->input($orig);
+                if ((strlen($orig) !== 8) || ($b->getUI64LE() !== $timestamp)) {
+                    throw new Exception("build: frames[$i] timestamp:".var_export($timestamp, true)." is not an int");
+                }
+                $bit->putData($orig);
+            }
+            $bit->putData($payload);
+        }
+        return $bit->output();
+    }
+    function checkUInt($name, $value, $max) {
+        if ((! is_int($value)) || ($value < 0) || ($max < $value)) {
+            throw new Exception("build: $name:".var_export($value, true)." out of range");
+        }
+        return $value;
+    }
     function dump($opts = array()) {
         echo "signature:{$this->signature} version:{$this->version} headerLength:{$this->headerLength}\n";
         echo "codec:{$this->codec} width:{$this->width} height:{$this->height} ";

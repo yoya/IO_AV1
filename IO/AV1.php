@@ -35,6 +35,15 @@ class IO_AV1 {
             }
         }
     }
+    function build($opts = array()) {
+        if (! is_null($this->IVF)) {
+            return $this->IVF->build($opts);
+        }
+        if (! is_null($this->OBU)) {
+            return $this->OBU->build($opts);
+        }
+        throw new Exception("build: nothing parsed");
+    }
     function dump($opts = array()) {
         if (! is_null($this->IVF)) {
             $this->IVF->dump($opts);

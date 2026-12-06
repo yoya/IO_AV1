@@ -607,6 +607,72 @@ check('av1dump -h av1.ivf', array(0, '', 11), array($status, $stderr, substr_cou
 list($status, $stdout, $stderr) = runPHP(array($root.'/sample/av1dump.php', '-f', "$datadir/av1.ivf"));
 check('av1dump av1.ivf without -h', array(0, $plain), array($status, $stdout));
 
+// message of the exception $func throws (null and a failure when none)
+function checkThrows($name, $func) {
+    global $failed;
+    try {
+        $func();
+    } catch (Exception $e) {
+        return $e->getMessage();
+    }
+    $failed++;
+    echo "FAIL: $name (no exception)".PHP_EOL;
+    return null;
+}
+
+/*
+ * build(): round trip, edits, leb128, exceptions
+ */
+foreach (array('basic.obu', 'timing.obu', 'still.obu', 'profile2.obu', 'mono.obu', 'av1.ivf') as $file) {
+    $data = file_get_contents("$datadir/$file");
+    check("build round trip $file", bin2hex($data), bin2hex(parseAV1($data)->build()));
+}
+check('build round trip empty', '', parseAV1('')->build());
+check('buildLEB128', array('00', 'c801', '838000', 'c88100', 'c801'),
+      array(bin2hex(IO_AV1_OBU::buildLEB128(0)), bin2hex(IO_AV1_OBU::buildLEB128(200)),
+            bin2hex(IO_AV1_OBU::buildLEB128(3, 3)), bin2hex(IO_AV1_OBU::buildLEB128(200, 3)),
+            bin2hex(IO_AV1_OBU::buildLEB128(200, 1))));
+// basic.obu: the metadata OBU keeps its 3 byte obu_size, the last OBU gets an obu_size field
+$data = file_get_contents("$datadir/basic.obu");
+$av1 = parseAV1($data);
+check('basic.obu metadata obu_size bytes', 3, $av1->OBU->OBUs[3]['_leb128Bytes']);
+$av1->OBU->OBUs[5]['obu_header']['obu_has_size_field'] = 1;
+$built = $av1->build();
+check('build obu_has_size_field set', bin2hex(substr($data, 0, 237)."\x1a\x02".substr($data, 238)), bin2hex($built));
+check('build obu_has_size_field set reparse', array(3, 0, 1, 2, 239), obuSummary(parseAV1($built)->OBU)[5]);
+// av1.ivf: an extension header added to an OBU of frame 1, frameSize recomputed
+$data = file_get_contents("$datadir/av1.ivf");
+$av1 = parseAV1($data);
+$obu =& $av1->IVF->frames[1]['obu']->OBUs[1];
+$obu['obu_header']['obu_extension_flag'] = 1;
+$obu['obu_header']['obu_extention_header'] = array('temporal_id' => 1, 'spatial_id' => 0, 'reserved_3bits' => 0);
+unset($obu);
+$av1->IVF->frameNum = 5;
+$av1->IVF->width = 640;
+$built = $av1->build();
+$av2 = parseAV1($built);
+check('build edited ivf length', strlen($data) + 1, strlen($built));
+check('build edited ivf header', array(640, 5), array($av2->IVF->width, $av2->IVF->frameNum));
+check('build edited ivf frames', array(array(24, 0), array(7, 1), array(4, 0x100000002)),
+      array_map(function ($f) { return array($f['frameSize'], $f['timestamp']); }, $av2->IVF->frames));
+check('build edited ivf OBU', array(6, 1, 1, 2, 5), obuSummary($av2->IVF->frames[1]['obu'])[1]);
+check('build edited ivf extension', 1, $av2->IVF->frames[1]['obu']->OBUs[1]['obu_header']['obu_extention_header']['temporal_id']);
+// exceptions
+$av1 = parseAV1("\x12\x00\x32\x05\x11");  // obu_size:5 with 1 byte left
+check('truncated OBU parse', 2, count($av1->OBU->OBUs));
+check('build truncated OBU throws', 'build: OBU[1] payload is truncated (obu_size:5 > 1)',
+      checkThrows('build truncated OBU', function () use ($av1) { $av1->build(); }));
+$av1 = parseAV1(file_get_contents("$datadir/basic.obu"));
+$av1->OBU->OBUs[0]['obu_header']['obu_type'] = 16;
+check('build obu_type out of range throws', 'build: OBU[0] obu_type:16 out of range',
+      checkThrows('build obu_type out of range', function () use ($av1) { $av1->build(); }));
+$av1 = parseAV1(file_get_contents("$datadir/av1.ivf"));
+$av1->IVF->codec = 'AV1';
+check('build codec not 4 bytes throws', "build: codec:'AV1' is not 4 bytes",
+      checkThrows('build codec', function () use ($av1) { $av1->build(); }));
+check('build before parse throws', 'build: nothing parsed',
+      checkThrows('build before parse', function () { $av1 = new IO_AV1(); $av1->build(); }));
+
 check('no warnings in this process', array(), $warnings);
 
 echo "passed: $passed, failed: $failed".PHP_EOL;

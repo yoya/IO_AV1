@@ -221,7 +221,9 @@ class IO_AV1_OBU {
                 $obu_type           = $obu_header["obu_type"];
                 $obu_extension_flag = $obu_header["obu_extension_flag"];
                 if ($obu_header["obu_has_size_field"]) {
+                    $sizeStart = $bit->get_position();
                     $obu_size = $bit->get_leb128();
+                    $leb128Bytes = $bit->get_position() - $sizeStart;
                 } else {
                     $obu_size = strlen($data) - $obuStart - 1 - $obu_extension_flag;
                 }
@@ -256,6 +258,9 @@ class IO_AV1_OBU {
                     break;
                 }
                 $obu["_offset"] = $startPosition;
+                if ($obu_header["obu_has_size_field"]) {
+                    $obu["_leb128Bytes"] = $leb128Bytes;
+                }
                 $bit->set_position($startPosition + $obu_size);
                 $this->OBUs []= $obu;
         }
@@ -514,6 +519,65 @@ class IO_AV1_OBU {
     // 5.6. Temporal delimiter obu syntax
     function parse_temporal_delimiter_obu($bit) {
         $this->SeenFrameHeader = 0;
+    }
+    /*
+     * builder functions
+     */
+    // OBU headers from the parsed fields, obu_size from the payload length,
+    // payloads as the original bytes (sequence header etc. are not re-encoded)
+    function build($opts = array()) {
+        $out = '';
+        foreach ($this->OBUs as $i => $obu) {
+            $obu_header = $obu["obu_header"];
+            $payload = substr($this->_data, $obu["_offset"], $obu["obu_size"]);
+            if (strlen($payload) !== $obu["obu_size"]) {
+                throw new Exception("build: OBU[$i] payload is truncated (obu_size:{$obu['obu_size']} > ".strlen($payload).")");
+            }
+            $bit = new IO_AV1_Bit();
+            foreach (array("obu_forbidden_bit" => 1, "obu_type" => 4, "obu_extension_flag" => 1,
+                           "obu_has_size_field" => 1, "obu_reserved_1bit" => 1) as $name => $width) {
+                $this->buildField($bit, "OBU[$i] $name", $obu_header[$name], $width);
+            }
+            if ($obu_header["obu_extension_flag"]) {
+                $ext = $obu_header["obu_extention_header"];
+                foreach (array("temporal_id" => 3, "spatial_id" => 2, "reserved_3bits" => 3) as $name => $width) {
+                    $this->buildField($bit, "OBU[$i] $name", $ext[$name], $width);
+                }
+            }
+            $out .= $bit->output();
+            if ($obu_header["obu_has_size_field"]) {
+                $minBytes = isset($obu["_leb128Bytes"]) ? $obu["_leb128Bytes"] : 1;
+                $out .= self::buildLEB128(strlen($payload), $minBytes);
+            }
+            $out .= $payload;
+        }
+        return $out;
+    }
+    function buildField($bit, $name, $value, $width) {
+        if ((! is_int($value)) || ($value < 0) || ((1 << $width) <= $value)) {
+            throw new Exception("build: $name:".var_export($value, true)." out of range");
+        }
+        $bit->putUIBits($value, $width);
+    }
+    // leb128() with at least $minBytes bytes (padded with 0x80 continuation bytes)
+    static function buildLEB128($value, $minBytes = 1) {
+        $bytes = array();
+        do {
+            $bytes []= $value & 0x7f;
+            $value >>= 7;
+        } while ($value > 0);
+        while (count($bytes) < $minBytes) {
+            $bytes []= 0;
+        }
+        if (count($bytes) > 8) {
+            throw new Exception("build: leb128 longer than 8 bytes");
+        }
+        $out = '';
+        $last = count($bytes) - 1;
+        foreach ($bytes as $j => $b) {
+            $out .= chr(($j < $last) ? ($b | 0x80) : $b);
+        }
+        return $out;
     }
     /*
      * dumper functions
