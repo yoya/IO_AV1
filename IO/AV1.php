@@ -22,6 +22,7 @@ class IO_AV1 {
             try {
                 $ivf->parse($av1Data, $opts);
                 $this->IVF = $ivf;
+                $this->OBU = null;
             } catch (Exception $e) {
                 throw $e;
             }
@@ -30,6 +31,7 @@ class IO_AV1 {
                 $obu = new IO_AV1_OBU();
                 $obu->parse($av1Data);
                 $this->OBU = $obu;
+                $this->IVF = null;
             } catch (Exception $e) {
                 throw $e;
             }

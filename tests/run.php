@@ -688,5 +688,17 @@ check('av1rebuild without -f', array(1, true), array($status, strpos($stderr, "U
 
 check('no warnings in this process', array(), $warnings);
 
+// Reusing the parser must give the same output as parsing the second file alone.
+$used = new IO_AV1();
+$used->parse(file_get_contents(__DIR__.'/data/av1.ivf'));
+$second = file_get_contents(__DIR__.'/data/basic.obu');
+$used->parse($second);
+$fresh = new IO_AV1();
+$fresh->parse($second);
+check('parse twice: second file only', $fresh->build(), $used->build());
+check('raw OBU clears IVF', null, $used->IVF);
+$used->parse(file_get_contents(__DIR__.'/data/av1.ivf'));
+check('IVF clears raw OBU', null, $used->OBU);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
